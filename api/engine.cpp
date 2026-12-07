@@ -6,6 +6,7 @@
 #include "tokenizer.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <memory>
@@ -156,6 +157,11 @@ int khoai_query(khoai_engine* engine, const char* query,
                 const khoai_generation_config* config, char* output, size_t output_capacity) {
     if (!engine || !engine->model || !query || !output || output_capacity == 0) return -1;
     output[0] = '\0';
+    if (const char* test_error = std::getenv("KHOAI_TEST_EMEND_ERROR");
+        test_error && std::string_view(test_error) == "1") {
+        KHOAI_REPORT_ERROR("EmendTestError", "Intentional C++ error for Emend integration testing");
+        return -1;
+    }
     const khoai_generation_config defaults{128, 0.7f, 0.9f, 1.1f, nullptr, 0, 3, 2, 0.5f, 12, nullptr, 0};
     const auto& cfg = config ? *config : defaults;
     if ((cfg.stop_token_count && !cfg.stop_tokens) ||

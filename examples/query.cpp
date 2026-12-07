@@ -1,8 +1,10 @@
 #include "khoai_llm.h"
+#include <cstdlib>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <string_view>
 #include <sys/resource.h>
 
 namespace {
@@ -17,6 +19,12 @@ std::optional<uint32_t> read_u32_le(const char* path, std::streamoff offset) {
 }
 
 int main(int argc, char** argv) {
+#ifndef KHOAI_HAS_CURL
+    if (const char* test_error = std::getenv("KHOAI_TEST_EMEND_ERROR");
+        test_error && std::string_view(test_error) == "1") {
+        std::cerr << "Emend reporting is disabled in this build; install libcurl development files and rebuild.\n";
+    }
+#endif
     if (argc < 5) {
         std::cerr << "usage: khoai_query MODEL.bin VOCAB.bin GRAPH.kgraph QUERY [SYSTEM_PROMPT]\n";
         return 2;

@@ -63,3 +63,11 @@ Copy `.env.example` to `.env` in the repository root and replace `<ingest key>` 
 The Python training, corpus, tokenizer, graph compiler, and graph editor entry points report uncaught exceptions. The C++ library reports engine creation, model and graph loading, and query exceptions at the C ABI boundary. Reports include repository-relative source paths where possible. Python sends uncaught errors before process exit, while C++ sends synchronously with a five-second timeout. A reporting failure never changes the original program result.
 
 C++ reporting requires libcurl development headers and library. CMake enables it automatically when they are found; the configure output says when they are missing. Install the development package for your platform (for example, `libcurl4-openssl-dev` on Debian or Ubuntu), then reconfigure and rebuild. Set `-DKHOAI_ENABLE_EMEND=OFF` to omit reporting explicitly.
+
+To send one intentional C++ test error after loading a matching model and vocabulary, run:
+
+```sh
+KHOAI_TEST_EMEND_ERROR=1 build/khoai_query data/model/khoai_mid.bin data/model/vocab.bin data/graph.kgraph "Emend test"
+```
+
+The command exits with `query failed`. With C++ reporting enabled, it prints the Emend HTTP status (`202` means queued; `200` means recorded but skipped) or a request error. Without libcurl development files, it warns that reporting is disabled. Leave `KHOAI_TEST_EMEND_ERROR` unset for normal queries.

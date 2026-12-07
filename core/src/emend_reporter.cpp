@@ -1,5 +1,6 @@
 #include "emend_reporter.hpp"
 
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <string>
@@ -127,7 +128,17 @@ void report_error(std::string_view type, std::string_view message,
                 curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 5000L);
                 curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
                 curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, discard_response);
-                curl_easy_perform(curl);
+                const CURLcode result = curl_easy_perform(curl);
+                if (const char* test_error = std::getenv("KHOAI_TEST_EMEND_ERROR");
+                    test_error && std::string_view(test_error) == "1") {
+                    long status = 0;
+                    if (result == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+                    if (result == CURLE_OK) {
+                        std::fprintf(stderr, "Emend test HTTP status: %ld\n", status);
+                    } else {
+                        std::fprintf(stderr, "Emend test request failed: %s\n", curl_easy_strerror(result));
+                    }
+                }
             }
             curl_slist_free_all(headers);
         }
