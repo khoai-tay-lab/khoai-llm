@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from config import KhoaiConfig, PROCESSED_PATH, MODEL_PATH
+from emend_reporter import install_excepthook
 from model.architecture import KhoaiLM
 from model.quantize_q4 import export_to_bin
 
@@ -136,4 +137,5 @@ def main():
 
 
 if __name__ == "__main__":
+    install_excepthook()
     main()

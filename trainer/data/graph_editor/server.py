@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 from urllib.parse import urlparse
+from trainer.emend_reporter import install_excepthook
 from .graph_tool import compile_graph, inspect_graph
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -56,6 +57,7 @@ class GraphEditorHandler(BaseHTTPRequestHandler):
 
 
 def main():
+    install_excepthook()
     server = ThreadingHTTPServer(("127.0.0.1", 8080), GraphEditorHandler)
     print("Graph editor: http://127.0.0.1:8080")
     try:

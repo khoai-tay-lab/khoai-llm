@@ -1,11 +1,13 @@
 #include "khoai_llm.h"
 #include "arena.hpp"
+#include "emend_reporter.hpp"
 #include "model.hpp"
 #include "rag_retriever.hpp"
 #include "tokenizer.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <exception>
 #include <memory>
 #include <random>
 #include <string>
@@ -85,16 +87,25 @@ uint32_t sample(khoai_engine& engine, const float* logits, const khoai_generatio
 extern "C" {
 khoai_engine* khoai_engine_create(size_t arena_bytes) {
     try { return new khoai_engine(arena_bytes ? arena_bytes : 420ULL * 1024ULL * 1024ULL); }
-    catch (...) { return nullptr; }
+    catch (const std::exception& exc) { KHOAI_REPORT_ERROR("std::exception", exc.what()); return nullptr; }
+    catch (...) { KHOAI_REPORT_ERROR("unknown", "engine creation failed"); return nullptr; }
 }
 int khoai_load_model(khoai_engine* engine, const char* model_path, const char* vocab_path) {
     if (!engine || !model_path || !vocab_path || engine->model) return -1;
     const auto mark = engine->arena.mark();
     try {
-        if (!engine->tokenizer.load(vocab_path)) return -1;
+        if (!engine->tokenizer.load(vocab_path)) {
+            KHOAI_REPORT_ERROR("ModelLoadError", "failed to load vocabulary");
+            return -1;
+        }
         auto model = std::make_unique<khoai::KhoaiTransformer>(engine->arena);
-        if (!model->load_weights(model_path)) { engine->arena.rewind(mark); return -1; }
+        if (!model->load_weights(model_path)) {
+            KHOAI_REPORT_ERROR("ModelLoadError", "failed to load model weights");
+            engine->arena.rewind(mark);
+            return -1;
+        }
         if (engine->tokenizer.vocab_size() != model->config().vocab_size) {
+            KHOAI_REPORT_ERROR("ModelLoadError", "model and vocabulary sizes differ");
             engine->arena.rewind(mark); return -1;
         }
         engine->candidates.resize(model->config().vocab_size);
@@ -102,12 +113,27 @@ int khoai_load_model(khoai_engine* engine, const char* model_path, const char* v
         engine->model = std::move(model);
         engine->prefix = engine->tokenizer.encode("", true);
         return 0;
-    } catch (...) { engine->arena.rewind(mark); return -1; }
+    } catch (const std::exception& exc) {
+        KHOAI_REPORT_ERROR("std::exception", exc.what());
+        engine->arena.rewind(mark); return -1;
+    } catch (...) {
+        KHOAI_REPORT_ERROR("unknown", "model load failed");
+        engine->arena.rewind(mark); return -1;
+    }
 }
 int khoai_load_graph_rag(khoai_engine* engine, const char* graph_path) {
     if (!engine || !graph_path) return -1;
-    try { engine->graph_loaded = engine->rag.load_graph(graph_path); return engine->graph_loaded ? 0 : -1; }
-    catch (...) { engine->graph_loaded = false; return -1; }
+    try {
+        engine->graph_loaded = engine->rag.load_graph(graph_path);
+        if (!engine->graph_loaded) KHOAI_REPORT_ERROR("GraphLoadError", "failed to load graph");
+        return engine->graph_loaded ? 0 : -1;
+    } catch (const std::exception& exc) {
+        KHOAI_REPORT_ERROR("std::exception", exc.what());
+        engine->graph_loaded = false; return -1;
+    } catch (...) {
+        KHOAI_REPORT_ERROR("unknown", "graph load failed");
+        engine->graph_loaded = false; return -1;
+    }
 }
 int khoai_set_system_prompt(khoai_engine* engine, const char* prompt) {
     if (!engine || !engine->model || !prompt) return -1;
@@ -120,7 +146,11 @@ int khoai_set_system_prompt(khoai_engine* engine, const char* prompt) {
         engine->model->reset_kv_cache();
         engine->prefix_ready = false;
         return 0;
-    } catch (...) { return -1; }
+    } catch (const std::exception& exc) {
+        KHOAI_REPORT_ERROR("std::exception", exc.what()); return -1;
+    } catch (...) {
+        KHOAI_REPORT_ERROR("unknown", "system prompt setup failed"); return -1;
+    }
 }
 int khoai_query(khoai_engine* engine, const char* query,
                 const khoai_generation_config* config, char* output, size_t output_capacity) {
@@ -189,7 +219,13 @@ int khoai_query(khoai_engine* engine, const char* query,
         }
         model.keep_prefix_kv_cache(engine->prefix.size());
         return truncated ? -1 : 0;
+    } catch (const std::exception& exc) {
+        KHOAI_REPORT_ERROR("std::exception", exc.what());
+        engine->model->reset_kv_cache();
+        engine->prefix_ready = false;
+        return -1;
     } catch (...) {
+        KHOAI_REPORT_ERROR("unknown", "query failed");
         engine->model->reset_kv_cache();
         engine->prefix_ready = false;
         return -1;

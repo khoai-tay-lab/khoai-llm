@@ -42,4 +42,9 @@ def export_vocab_to_bin(json_path: str = "tokenizer/khoai_tokenizer.json",
 
 
 if __name__ == "__main__":
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from emend_reporter import install_excepthook
+    install_excepthook()
     export_vocab_to_bin()

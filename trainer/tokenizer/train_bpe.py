@@ -22,6 +22,10 @@ def train_tokenizer(corpus_files: list[str], save_path: str = "trainer/tokenizer
 
 
 if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from emend_reporter import install_excepthook
+    install_excepthook()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("corpus", nargs="+", help="UTF-8 text files")
     parser.add_argument("--output", default="trainer/tokenizer/khoai_tokenizer.json")

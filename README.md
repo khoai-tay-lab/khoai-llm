@@ -55,3 +55,11 @@ python3 trainer/train.py --profile dev --mode sft --steps 1500
 ```
 
 The preparation step trains Metaspace BPE, exports `vocab.bin`, and writes generic pretraining and SFT token arrays. Training exports a matching Q4_0 model. Rebuild the vocabulary whenever training data or tokenizer settings change; existing model files with a different vocabulary size cannot be paired with it.
+
+## Emend error reporting
+
+Copy `.env.example` to `.env` in the repository root and replace `<ingest key>` with the project's actual ingest key. Keep `.env` private. `EMEND_INGEST_URL` and `EMEND_INGEST_KEY` can also be set as process environment variables; environment values take precedence over `.env`. Optional `APP_ENV` and `APP_RELEASE` values are included in reports. Reporting is disabled when either ingest value is missing.
+
+The Python training, corpus, tokenizer, graph compiler, and graph editor entry points report uncaught exceptions. The C++ library reports engine creation, model and graph loading, and query exceptions at the C ABI boundary. Reports include repository-relative source paths where possible. Python sends uncaught errors before process exit, while C++ sends synchronously with a five-second timeout. A reporting failure never changes the original program result.
+
+C++ reporting requires libcurl development headers and library. CMake enables it automatically when they are found; the configure output says when they are missing. Install the development package for your platform (for example, `libcurl4-openssl-dev` on Debian or Ubuntu), then reconfigure and rebuild. Set `-DKHOAI_ENABLE_EMEND=OFF` to omit reporting explicitly.

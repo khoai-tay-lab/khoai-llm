@@ -8,6 +8,7 @@ from tokenizers import Tokenizer
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config import KhoaiConfig, PROCESSED_PATH, MODEL_PATH, TOKENIZER_JSON_PATH
+from emend_reporter import install_excepthook
 from tokenizer.train_bpe import train_tokenizer
 from tokenizer.export_vocab import export_vocab_to_bin
 
@@ -82,6 +83,7 @@ def build_dataset(paths: list[Path], profile: str, keep_tokenizer: bool) -> None
 
 
 if __name__ == "__main__":
+    install_excepthook()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", nargs="+", type=Path, help="instruction JSONL files")
     parser.add_argument("--profile", default="dev", choices=["dev", "mid", "plus", "prod"])
