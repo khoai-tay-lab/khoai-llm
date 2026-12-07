@@ -13,7 +13,7 @@ ctest --test-dir build --output-on-failure
 This produces `build/libkhoaillm.so` and `build/khoai_query`. The reference CLI takes a matching Q4_0 model and vocabulary, a `.kgraph` file, and a query:
 
 ```sh
-build/khoai_query data/model/model.bin data/model/vocab.bin data/graph.kgraph "show repository changes" "You are a concise assistant."
+build/khoai_query data/model/khoai_mid.bin data/model/vocab.bin data/graph.kgraph "show repository changes" "You are a concise assistant."
 ```
 
 On x86, AVX2/FMA is enabled by default when the compiler supports it; use `-DKHOAI_ENABLE_AVX2=OFF` for a scalar build on older CPUs. AArch64 builds use NEON.
