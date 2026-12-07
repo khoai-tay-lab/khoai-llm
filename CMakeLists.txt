@@ -1,0 +1,47 @@
+cmake_minimum_required(VERSION 3.16)
+project(khoai_llm VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+option(KHOAI_ENABLE_AVX2 "Use AVX2/FMA kernels on x86 builds" ON)
+
+add_library(khoaillm SHARED
+    api/engine.cpp core/src/arena.cpp core/src/model.cpp core/src/tokenizer.cpp
+    core/src/rag_retriever.cpp core/src/simd_kernels.cpp)
+target_include_directories(khoaillm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/core/include)
+target_compile_options(khoaillm PRIVATE -O3 -Wall -Wextra)
+if(KHOAI_ENABLE_AVX2 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    include(CheckCXXCompilerFlag)
+    check_cxx_compiler_flag("-mavx2" HAS_AVX2)
+    check_cxx_compiler_flag("-mfma" HAS_FMA)
+    if(HAS_AVX2 AND HAS_FMA)
+        target_compile_options(khoaillm PRIVATE -mavx2 -mfma)
+    endif()
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|ARM64")
+    # AArch64 defines __ARM_NEON by default.
+endif()
+find_package(OpenMP)
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(khoaillm PRIVATE OpenMP::OpenMP_CXX)
+endif()
+set_target_properties(khoaillm PROPERTIES OUTPUT_NAME khoaillm)
+install(TARGETS khoaillm LIBRARY DESTINATION lib)
+install(FILES include/khoai_llm.h DESTINATION include)
+add_executable(khoai_query examples/query.cpp)
+target_link_libraries(khoai_query PRIVATE khoaillm)
+target_compile_options(khoai_query PRIVATE -Wall -Wextra)
+
+enable_testing()
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME compile_graph COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/trainer/data/graph_editor/graph_tool.py compile
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/graph.json ${CMAKE_CURRENT_BINARY_DIR}/test.kgraph)
+    add_executable(test_graph tests/test_graph.cpp)
+    target_include_directories(test_graph PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/core/include)
+    target_link_libraries(test_graph PRIVATE khoaillm)
+    target_compile_options(test_graph PRIVATE -Wall -Wextra)
+    add_test(NAME retrieve_graph COMMAND test_graph ${CMAKE_CURRENT_BINARY_DIR}/test.kgraph)
+    set_tests_properties(retrieve_graph PROPERTIES DEPENDS compile_graph)
+endif()

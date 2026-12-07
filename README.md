@@ -1,0 +1,57 @@
+# khoai-llm
+
+A C++20 local Q4_0 inference library with a 64-byte aligned static arena, AVX2/FMA or AArch64 NEON kernels, a Metaspace BPE tokenizer, and memory-mapped graph retrieval. The library contains no application-specific prompts or knowledge.
+
+## Build
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+This produces `build/libkhoaillm.so` and `build/khoai_query`. The reference CLI takes a matching Q4_0 model and vocabulary, a `.kgraph` file, and a query:
+
+```sh
+build/khoai_query data/model/model.bin data/model/vocab.bin data/graph.kgraph "show repository changes" "You are a concise assistant."
+```
+
+On x86, AVX2/FMA is enabled by default when the compiler supports it; use `-DKHOAI_ENABLE_AVX2=OFF` for a scalar build on older CPUs. AArch64 builds use NEON.
+
+The CLI calls `khoai_reset_session()` before its query and prints peak RSS. The default arena is 420 MiB; callers can pass a different size to `khoai_engine_create()`. The total RSS also includes mapped graph pages, vocabulary, runtime, and thread stacks. The 450–500 MiB target therefore depends on the model dimensions, graph size, and host thread settings. Model and vocabulary sizes must match.
+
+## C ABI
+
+Include [`include/khoai_llm.h`](include/khoai_llm.h) and link `-lkhoaillm`. Create an engine, load the model and vocabulary, optionally load the graph, set a system prompt, call `khoai_query()`, and free the engine. API calls return zero on success and `-1` on failure; the output is a caller-owned, NUL-terminated buffer. The generation config controls token limit, temperature (`0` for greedy), top-p, repetition penalty, stop IDs, BM25 seed count and score, hop limit, context node limit, and allowed edge types. A null config uses the defaults listed in the header.
+
+`khoai_reset_session()` invalidates all KV entries. A query evaluates the system prompt prefix once and calls `keep_prefix_kv_cache(prefix_tokens)` after generation; later queries reuse those evaluated prefix tokens. Setting a new system prompt invalidates the prefix. In C++, `KhoaiTransformer::reset_kv_cache()` and `keep_prefix_kv_cache(size_t)` provide the same control explicitly. A reset changes cache validity; stale bytes are never attended to.
+
+Generation and Q4_0 matrix-vector multiplication use preallocated buffers. Tokenization and retrieval allocate before the generation loop. The API is synchronous and an engine instance should be used by one thread at a time. Retrieved graph context is clipped to the model's sequence capacity so the full user query fits.
+
+## Graph format and retrieval
+
+Input JSON contains `nodes` with `node_id`, `node_type`, `label`, `content`, and `edges` with `from`, `to`, `edge_type`, `weight`. All edges are directed. See [`tests/graph.json`](tests/graph.json) for a small example.
+
+```sh
+python3 trainer/data/graph_editor/graph_tool.py compile tests/graph.json data/graph.kgraph
+python3 trainer/data/graph_editor/graph_tool.py inspect data/graph.kgraph
+scripts/run_graph_editor.sh
+```
+
+The `.kgraph` KGRP v1 file has a 56-byte little-endian header, fixed node records, a 64-bit CSR offset array, fixed directed edge records, and a NUL-terminated UTF-8 string table. The C++ reader validates bounds before mapping records. BM25 ranks node labels and content after Vietnamese UTF-8 folding, filters by `min_score`, then expands from the top seeds with a bounded weighted traversal. The traversal serializes node IDs, types, labels, content, and directed relationships into prompt context.
+
+## Training and export
+
+Provide one or more JSONL files with objects containing `system`, `context`, `user`, and `assistant` strings. `system` and `context` may be empty. For example:
+
+```json
+{"system":"Answer concisely.","context":"git status shows working tree changes.","user":"How do I inspect changes?","assistant":"Run git status."}
+```
+
+```sh
+python3 trainer/data/prepare_corpus.py instructions.jsonl --profile dev
+python3 trainer/train.py --profile dev --mode sft --steps 1500
+# or: python3 trainer/train.py --data instructions.jsonl --profile dev --mode sft --steps 1500
+```
+
+The preparation step trains Metaspace BPE, exports `vocab.bin`, and writes generic pretraining and SFT token arrays. Training exports a matching Q4_0 model. Rebuild the vocabulary whenever training data or tokenizer settings change; existing model files with a different vocabulary size cannot be paired with it.
