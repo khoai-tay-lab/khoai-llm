@@ -58,7 +58,7 @@
     "ci-verification": {
       "id": "ci-verification",
       "name": "CI and binary parity verification",
-      "description": "GitHub Actions builds and tests both Emend configurations, installs Python dependencies, checks exported binary formats and ABI version, and runs the end-to-end demo.",
+      "description": "GitHub Actions builds and tests both Emend configurations, installs Python dependencies, checks exported binary formats and ABI version, and runs the end-to-end demo through Poetry's interpreter.",
       "files": [
         ".github/workflows/ci.yml",
         "scripts/verify_parity.py"
@@ -74,6 +74,7 @@
         "Push and pull request CI runs on Ubuntu with Python 3.12 and Poetry.",
         "CI runs CTest for Emend-disabled and Emend-enabled native builds and verifies the enabled build defines KHOAI_HAS_CURL.",
         "The parity script verifies KHOA header, Q4 block, KVOC vocabulary, KGRP CSR layout, and public C ABI version against exported artifacts.",
+        "CI invokes parity through poetry run and obtains the demo interpreter from sys.executable so a relative Poetry environment path is never treated as repository-relative.",
         "CI executes the 30-step temporary-workspace demo."
       ]
     },

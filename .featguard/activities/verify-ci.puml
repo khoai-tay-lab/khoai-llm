@@ -7,7 +7,8 @@ start
 :Run CTest including matrix, transformer, and graph tests;
 :Build with Emend enabled and verify curl compile definition;
 :Run CTest again;
-:Verify KHOA, Q4_0, KVOC, KGRP, and ABI version parity;
-:Run 30-step end-to-end demo;
+:Run binary parity check through Poetry;
+:Resolve the absolute Poetry Python executable;
+:Run 30-step end-to-end demo with that executable;
 stop
 @enduml

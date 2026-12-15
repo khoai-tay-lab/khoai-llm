@@ -31,7 +31,9 @@ jobs:
           ctest --test-dir build-emend --output-on-failure
       - name: Check binary format parity
         run: |
-          PYTHON_BIN="$(poetry -C trainer env info --path)/bin/python"
-          "$PYTHON_BIN" scripts/verify_parity.py --library build-emend/libkhoaillm.so
+          poetry -C trainer run python "$GITHUB_WORKSPACE/scripts/verify_parity.py" \
+            --library "$GITHUB_WORKSPACE/build-emend/libkhoaillm.so"
       - name: Run end-to-end demo
-        run: KHOAI_PYTHON="$GITHUB_WORKSPACE/trainer/.venv/bin/python" scripts/demo_end_to_end.sh
+        run: |
+          PYTHON_BIN="$(poetry -C trainer run python -c 'import sys; print(sys.executable)')"
+          KHOAI_PYTHON="$PYTHON_BIN" scripts/demo_end_to_end.sh
