@@ -1,33 +1,88 @@
 # khoai-llm
 
-A C++20 local Q4_0 inference library with a 64-byte aligned static arena, AVX2/FMA or AArch64 NEON kernels, a Metaspace BPE tokenizer, and memory-mapped graph retrieval. The library contains no application-specific prompts or knowledge.
+`khoai-llm` is a C++20 offline inference library and a training template. Its Q4_0 model, KVOC vocabulary, and KGRP knowledge graph are local files. The library contains no application-specific prompts or knowledge; a downstream application supplies them. The steps below use `khoai-cmd` as an example project.
 
-## Using this Template
+## Step 0: Initialize a new project from the template
 
-Clone this repository as the starting point for an offline-first application. Keep the
-`khoaillm` library and its C ABI as the reusable inference layer; put application
-prompts, knowledge, and integration code in the downstream project.
+Install Python 3.12, Poetry, CMake, a C++20 compiler, and Git. Clone the template, name the downstream project, and configure its local environment:
 
 ```sh
-git clone <repository-url> khoai-cmd
+git clone <template-repository-url> khoai-cmd
 cd khoai-cmd
 python3 scripts/init_project.py --name khoai-cmd
-# Add --clean-samples to remove the bundled JSONL and graph examples.
+cp .env.example .env
+poetry -C trainer install --no-root
 ```
 
-Install the Python 3.12 dependencies from `trainer/pyproject.toml` with Poetry, then
-run the complete local sanity flow. It builds the library, prepares the bundled
-corpus, trains a short `dev` model, exports matching KHOA and KVOC files, compiles
-the sample KGRP graph, and queries the CLI. Generated artifacts stay in a temporary
-directory. The default run uses 30 training steps.
+`init_project.py` keeps the `khoaillm` library and C ABI, renames the CMake project, and enables the C++ integration example. Add `--clean-samples` only if you want to remove the bundled example inputs. Keep `.env` private. Set `KHOAI_PYTHON` to the Poetry interpreter for stages that need trainer dependencies:
 
 ```sh
-poetry -C trainer install --no-root
-KHOAI_PYTHON="$(poetry -C trainer env info --path)/bin/python" scripts/demo_end_to_end.sh
+export KHOAI_PYTHON="$(poetry -C trainer env info --path)/bin/python"
+KHOAI_DEMO_STEPS=30 scripts/demo_end_to_end.sh
 ```
 
-For a native application, build and install the library, then use the installed
-header and `pkg-config` metadata:
+The demo builds the library, prepares the bundled sample corpus, trains a short `dev` model, compiles a sample graph, and runs the CLI in a temporary directory. It does not replace your project data.
+
+## Step 1: Distill a knowledge graph and Q&A corpus
+
+Prepare seed items with stable IDs. For `khoai-cmd`, seeds might describe commands, options, and their relationships:
+
+```sh
+mkdir -p data/raw
+cat > data/raw/seeds.json <<'JSON'
+{
+  "seeds": [
+    {"seed_id": "status", "label": "status command", "content": "Shows working tree changes."},
+    {"seed_id": "diff", "label": "diff command", "content": "Shows line-level changes."}
+  ]
+}
+JSON
+```
+
+Edit `.env` to set `DISTILL_API_URL`, `DISTILL_API_KEY`, and `DISTILL_MODEL` for an OpenAI-compatible chat completions service. The URL may be a `/v1` base URL or a full `/chat/completions` URL; a local service that needs no key may leave the key empty. Process environment variables override `.env`. The distillation scripts use only the Python standard library and make API calls; review the service's usage terms and costs before running large datasets.
+
+Customize the commented `SYSTEM_PROMPT` and `USER_PROMPT_TEMPLATE` near the top of [`distill_graph.py`](trainer/distill/distill_graph.py) and [`distill_qa.py`](trainer/distill/distill_qa.py) for your domain. Keep the documented output keys. Run the two separate stages:
+
+```sh
+scripts/distill_graph.sh
+scripts/distill_qa.sh
+```
+
+The first stage merges validated directed nodes and edges into `data/graph.json`; its progress file lets it skip completed seed IDs on rerun. The second stage appends validated `{system, context, user, assistant}` records to `data/raw/instructions.jsonl` and skips source IDs already in that file. Use `--input` and `--output` to select other files, `--limit N` for a small trial, and `--help` for usage. `data/` outputs are ignored by Git by default, so explicitly add curated datasets if you intend to version them.
+
+## Step 2: Edit and compile the knowledge graph
+
+Open the local editor at `http://127.0.0.1:8080`, review the generated graph, and save any corrections. It binds only to loopback.
+
+```sh
+scripts/run_graph_editor.sh
+# In another terminal after editing:
+scripts/compile_graph.sh
+```
+
+`compile_graph.sh` compiles `data/graph.json` to `data/graph.kgraph` and immediately inspects the binary. The JSON schema uses nodes with `node_id`, `node_type`, `label`, `content` and directed edges with `from`, `to`, `edge_type`, `weight`. Node IDs must be unique; edge endpoints must exist and weights must be finite and nonnegative. The compiled KGRP v1 graph is the artifact consumed by inference. For custom paths, use `scripts/compile_graph.sh --input PATH --output PATH`.
+
+## Step 3: Prepare the tokenizer and train the model
+
+```sh
+scripts/prepare_data.sh --profile dev
+scripts/train.sh --profile dev --mode sft --steps 1500
+```
+
+Preparation reads `data/raw/instructions.jsonl`, trains Metaspace BPE, writes `data/model/vocab.bin` (KVOC), and creates pretraining and SFT token arrays. Training exports a profile-specific Q4_0 file and copies it to `data/model/model.bin` after checking that its vocabulary count matches `vocab.bin`. The tokenizer must be rebuilt when corpus or tokenizer settings change; keep the resulting model and vocabulary together.
+
+Profiles are `dev` (small, fast iteration), `mid`, `plus`, and `prod` (largest). The same `--profile` must be used for preparation and training because sequence lengths differ. `scripts/train.sh` defaults to `dev` and SFT, supports `--resume`, and still accepts its older positional form `DATASET.jsonl [PROFILE] [MODE] [STEPS]`. `scripts/prepare_data.sh --help` and `scripts/train.sh --help` list all options.
+
+## Step 4: Build and run C++ inference
+
+```sh
+scripts/build.sh --test
+scripts/query.sh "How do I inspect changes?" "Answer concisely using the graph."
+```
+
+`build.sh` configures a Release build of `build/libkhoaillm.so` and `build/khoai_query`; `--test` also runs CTest. `query.sh` passes the matching `data/model/model.bin`, `data/model/vocab.bin`, and `data/graph.kgraph` to the CLI. The query is required and a system prompt is optional.
+
+To link `libkhoaillm` into a downstream native application such as `khoai-cmd`, install the library, public C header, and `pkg-config` metadata:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local"
@@ -36,28 +91,11 @@ cmake --install build
 PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig" pkg-config --cflags --libs khoaillm
 ```
 
-The C ABI is declared in [`include/khoai_llm.h`](include/khoai_llm.h); call
-`khoai_version()` for the library version. C++, Python `ctypes`, and Go `cgo`
-integration examples are in [`examples/app_integration`](examples/app_integration).
-The exact file layouts are in [`docs/BINARY_FORMAT.md`](docs/BINARY_FORMAT.md).
+Use the C ABI declared in [`include/khoai_llm.h`](include/khoai_llm.h). C++, Python `ctypes`, and Go `cgo` examples are in [`examples/app_integration`](examples/app_integration). The exact KHOA, KVOC, and KGRP layouts are documented in [`docs/BINARY_FORMAT.md`](docs/BINARY_FORMAT.md).
 
-## Build
+## Technical reference
 
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-ctest --test-dir build --output-on-failure
-```
-
-This produces `build/libkhoaillm.so` and `build/khoai_query`. The reference CLI takes a matching Q4_0 model and vocabulary, a `.kgraph` file, and a query:
-
-```sh
-build/khoai_query data/model/khoai_mid.bin data/model/vocab.bin data/graph.kgraph "show repository changes" "You are a concise assistant."
-```
-
-On x86, AVX2/FMA is enabled by default when the compiler supports it; use `-DKHOAI_ENABLE_AVX2=OFF` for a scalar build on older CPUs. AArch64 builds use NEON.
-
-The CLI calls `khoai_reset_session()` before its query and prints peak RSS. The default arena is 420 MiB; callers can pass a different size to `khoai_engine_create()`. The total RSS also includes mapped graph pages, vocabulary, runtime, and thread stacks. The 450–500 MiB target therefore depends on the model dimensions, graph size, and host thread settings. Model and vocabulary sizes must match.
+KHOA v1 model files begin with a 64-byte little-endian header, followed by float32 normalization vectors and Q4_0 matrices with 18-byte blocks of 32 values. KVOC stores the token count, then scores, lengths, and UTF-8 token bytes. KGRP v1 stores directed graph nodes and edges with CSR offsets. See [`docs/BINARY_FORMAT.md`](docs/BINARY_FORMAT.md) for exact fields, magic values, and validation rules.
 
 ## C ABI
 

@@ -12,6 +12,8 @@ actor "CI runner" as CI
 actor "Emend ingest service" as Emend
 rectangle "Khoai LLM" {
   usecase "Build and test native library" as Build
+  usecase "Distill graph from seed items" as DistillGraph
+  usecase "Distill Q&A corpus" as DistillQA
   usecase "Prepare instruction corpus and vocabulary" as Prepare
   usecase "Train or resume model" as Train
   usecase "Export matching Q4_0 model" as Export
@@ -36,6 +38,8 @@ Dev --> Prepare
 Trainer --> Prepare
 Trainer --> Train
 Trainer --> Export
+Author --> DistillGraph
+Trainer --> DistillQA
 Author --> Compile
 Editor --> Edit
 App --> Load

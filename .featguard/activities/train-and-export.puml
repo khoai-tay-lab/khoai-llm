@@ -24,5 +24,7 @@ endif
 :Save PyTorch checkpoint;
 :Copy float weights to CPU;
 :Write 64-byte KHOA header, float norms, and ordered Q4_0 matrices;
+:Stage wrapper verifies Q4_0 model and KVOC counts match;
+:Copy profile model to data/model/model.bin;
 stop
 @enduml

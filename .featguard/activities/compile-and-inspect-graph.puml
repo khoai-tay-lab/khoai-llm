@@ -1,6 +1,7 @@
 @startuml
 title Compile and inspect directed graph
 start
+:Run compile_graph.sh with default or supplied paths;
 :Read JSON nodes and edges;
 :Check unique node IDs and nonempty NUL-free strings;
 :Resolve directed endpoints and validate nonnegative finite weights;

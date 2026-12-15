@@ -1,6 +1,7 @@
 @startuml
 title Run reference query CLI
 start
+:Query wrapper selects local model, vocabulary, and graph paths;
 :Read model, vocabulary, graph, query, and optional system prompt arguments;
 :Create default engine;
 :Load model and matching vocabulary;

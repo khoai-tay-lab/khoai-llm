@@ -1,6 +1,7 @@
 @startuml
 title Prepare corpus and matching vocabulary
 start
+:Run prepare_data.sh with selected profile (dev by default);
 :Read instruction JSONL records;
 :Validate string fields and nonempty user and assistant;
 :Build prompt with context, query, and response markers;

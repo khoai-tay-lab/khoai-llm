@@ -13,7 +13,8 @@
         ".gitignore",
         ".vscode/settings.json",
         "scripts/build_arm64.sh",
-        "scripts/run_sandbox.sh"
+        "scripts/run_sandbox.sh",
+        "scripts/build.sh"
       ],
       "dependsOn": [
         "c-api-engine",
@@ -27,7 +28,8 @@
         "AVX2/FMA is enabled on capable x86 builds by default, NEON is used on AArch64, and OpenMP is linked when available.",
         "C++ Emend reporting is enabled only when requested and libcurl is found.",
         "Poetry declares Python 3.12 and torch, numpy, tokenizers, and tqdm dependencies.",
-        "Sample JSONL and graph assets are not ignored by Git."
+        "Sample JSONL and graph assets are not ignored by Git.",
+        "The executable build.sh stage configures a Release build of the shared library and query CLI and optionally runs CTest."
       ]
     },
     "c-api-engine": {
@@ -85,7 +87,8 @@
       "files": [
         "trainer/data/prepare_corpus.py",
         "trainer/tokenizer/train_bpe.py",
-        "trainer/tokenizer/export_vocab.py"
+        "trainer/tokenizer/export_vocab.py",
+        "scripts/prepare_data.sh"
       ],
       "dependsOn": [
         "training-model",
@@ -97,7 +100,32 @@
         "Special tokens retain IDs 0 through 6 in the order pad, bos, eos, unk, context, query, response.",
         "KVOC export writes little-endian magic and count followed by float32 merge score, uint16 UTF-8 byte length, and token bytes in ID order.",
         "The vocabulary must fit uint16 training tokens; train.bin and val.bin use uint16 IDs, sft_x.bin uses uint16, and sft_y.bin uses int32 with -100 masking prompt and padding.",
-        "An SFT prompt and answer must fit max_seq_len plus one token before shifting into input and target arrays."
+        "An SFT prompt and answer must fit max_seq_len plus one token before shifting into input and target arrays.",
+        "The executable prepare_data.sh stage reads instruction JSONL and defaults to the dev profile while forwarding tokenizer options."
+      ]
+    },
+    "data-distillation": {
+      "id": "data-distillation",
+      "name": "Graph and Q\u0026A API distillation",
+      "description": "Uses a configurable OpenAI-compatible chat endpoint to incrementally distill seed items into directed graph JSON and append-only SFT instruction JSONL.",
+      "files": [
+        "trainer/distill/common.py",
+        "trainer/distill/distill_graph.py",
+        "trainer/distill/distill_qa.py",
+        "scripts/distill_graph.sh",
+        "scripts/distill_qa.sh",
+        ".env.example"
+      ],
+      "dependsOn": [
+        "graph-compiler",
+        "corpus-tokenizer"
+      ],
+      "invariants": [
+        "DISTILL_API_URL, DISTILL_API_KEY, and DISTILL_MODEL come from process environment or root .env, with process values taking precedence; distillation uses only Python standard-library HTTP and JSON modules.",
+        "Graph distillation validates nonempty node fields, directed edge endpoints, and finite nonnegative weights; it merges without silently overwriting conflicting node IDs and resumes by stable seed ID.",
+        "Q\u0026A distillation appends records with system, context, user, and assistant strings, requires nonempty user and assistant, and resumes by source ID found in existing JSONL.",
+        "The distillation stage wrappers are executable, fail on shell errors, offer --help, and default to data/raw/seeds.json, data/graph.json, and data/raw/instructions.jsonl.",
+        "If the graph output is removed, graph distillation resets its processed-seed progress so a rerun rebuilds all nodes and edges."
       ]
     },
     "demo-workflow": {
@@ -144,7 +172,8 @@
       "name": "KGRP graph compiler",
       "description": "The Python graph tool compiles directed JSON nodes and edges into KGRP v1 CSR files and inspects compiled files.",
       "files": [
-        "trainer/data/graph_editor/graph_tool.py"
+        "trainer/data/graph_editor/graph_tool.py",
+        "scripts/compile_graph.sh"
       ],
       "dependsOn": [
         "runtime-retrieval",
@@ -154,7 +183,8 @@
         "Input node IDs are unique; node and edge strings are nonempty and contain no NUL bytes.",
         "Edge weights are finite and nonnegative; edges are directed and sorted by descending weight within each source node.",
         "The binary format uses a 56-byte little-endian header, 16-byte nodes, 64-bit CSR offsets, 12-byte edges, and a NUL-terminated UTF-8 string table.",
-        "Inspection rejects invalid magic or version, truncated regions, invalid CSR offsets, missing string terminators, and out-of-range edge targets."
+        "Inspection rejects invalid magic or version, truncated regions, invalid CSR offsets, missing string terminators, and out-of-range edge targets.",
+        "The executable compile_graph.sh stage compiles data/graph.json to data/graph.kgraph by default and inspects the compiled graph."
       ]
     },
     "graph-editor": {
@@ -216,7 +246,9 @@
         "The library contains no application-specific prompts or knowledge; downstream projects provide those concerns.",
         "The documented CLI requires a matching model and vocabulary, a compiled graph, and a query.",
         "Binary documentation preserves the numeric KHOA v1, KVOC, and KGRP v1 magic values and their little-endian byte layouts.",
-        "Repository coding sessions inspect context before edits and synchronize feature records and UML before finalize_check."
+        "Repository coding sessions inspect context before edits and synchronize feature records and UML before finalize_check.",
+        "The README gives a chronological offline application workflow from initialization through distillation, graph compilation, corpus preparation, training, and C++ inference while preserving C ABI and binary format references.",
+        "AGENTS.md directs agents to current system UML filenames and requires explicit user confirmation before edits that change existing behavior, public contracts, invariants, or Use Case or Activity flows."
       ]
     },
     "project-scaffolding": {
@@ -264,7 +296,8 @@
       "name": "Reference query CLI",
       "description": "The example executable loads model, vocabulary, and graph; sets a prompt, resets the session, runs one query, and reports peak RSS.",
       "files": [
-        "examples/query.cpp"
+        "examples/query.cpp",
+        "scripts/query.sh"
       ],
       "dependsOn": [
         "c-api-engine"
@@ -272,7 +305,8 @@
       "invariants": [
         "The CLI requires MODEL.bin, VOCAB.bin, GRAPH.kgraph, and QUERY arguments; SYSTEM_PROMPT is optional.",
         "The CLI resets the session before querying and uses a 16384-byte response buffer with fixed generation and retrieval defaults.",
-        "The CLI prints the response on success, peak RSS to stderr, and a nonzero exit status on failure."
+        "The CLI prints the response on success, peak RSS to stderr, and a nonzero exit status on failure.",
+        "The executable query.sh stage supplies the default local model.bin, vocab.bin, and graph.kgraph paths and requires a query with optional system prompt."
       ]
     },
     "runtime-retrieval": {
@@ -358,7 +392,8 @@
         "Pretraining reads uint16 train.bin; SFT reads uint16 sft_x.bin and int32 sft_y.bin shaped by max_seq_len.",
         "SFT learning rate is capped at 1e-4; gradient norm is clipped to 1.0.",
         "Q4_0 export packs 32 values into an 18-byte block with float16 scale and biased low/high nibbles; tensor element count must be divisible by 32.",
-        "Export writes the 64-byte header, float32 norm vectors, then Q4 matrix families in the exact order the C++ loader reads."
+        "Export writes the 64-byte header, float32 norm vectors, then Q4 matrix families in the exact order the C++ loader reads.",
+        "The executable train.sh stage defaults to dev SFT, preserves its positional dataset invocation, and copies a verified matching Q4_0 model to data/model/model.bin beside KVOC vocab.bin."
       ]
     },
     "training-model": {

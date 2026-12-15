@@ -94,6 +94,17 @@ package "Python training and tools" {
     +compile_graph()
     +inspect_graph()
   }
+  class "Distillation API client" as DistillClient {
+    +chat_json(system_prompt, user_prompt)
+  }
+  class "Graph distiller" as GraphDistiller {
+    +load_seeds(path)
+    +merge_graph(existing, generated)
+  }
+  class "Q&A distiller" as QADistiller {
+    +topics_from(path)
+    +processed_ids(path)
+  }
   class GraphEditorHandler {
     +do_GET()
     +do_POST()
@@ -146,6 +157,10 @@ TrainingDriver --> Corpus
 TrainingDriver --> KhoaiLM
 TrainingDriver --> Q4Exporter
 Q4Exporter --> BlockQ4_0 : exports compatible blocks
+GraphDistiller --> DistillClient
+QADistiller --> DistillClient
+GraphDistiller --> GraphCompiler : writes JSON input
+QADistiller --> Corpus : writes SFT JSONL input
 GraphEditorHandler --> GraphCompiler
 GraphCompiler --> GraphHeader : exports compatible graph
 TrainingDriver ..> PyReporter
