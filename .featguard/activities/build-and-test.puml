@@ -1,0 +1,22 @@
+@startuml
+title Build and test native library
+start
+:Configure CMake for C++20;
+if (libcurl found and reporting enabled?) then (yes)
+  :Link C++ Emend reporter;
+endif
+if (capable x86 and AVX2 enabled?) then (yes)
+  :Compile AVX2 and FMA kernels;
+elseif (AArch64?) then (yes)
+  :Compile NEON kernels;
+else (no)
+  :Compile scalar kernels;
+endif
+:Build shared khoaillm library and khoai_query CLI;
+if (Python interpreter found?) then (yes)
+  :Compile sample JSON to KGRP;
+  :Run native graph retrieval test;
+endif
+:Report CTest result;
+stop
+@enduml
