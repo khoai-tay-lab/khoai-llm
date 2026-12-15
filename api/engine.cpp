@@ -85,6 +85,7 @@ uint32_t sample(khoai_engine& engine, const float* logits, const khoai_generatio
 }
 
 extern "C" {
+const char* khoai_version(void) { return KHOAI_LLM_VERSION; }
 khoai_engine* khoai_engine_create(size_t arena_bytes) {
     try { return new khoai_engine(arena_bytes ? arena_bytes : 420ULL * 1024ULL * 1024ULL); }
     catch (const std::exception& exc) { KHOAI_REPORT_ERROR("std::exception", exc.what()); return nullptr; }

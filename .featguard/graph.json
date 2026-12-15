@@ -3,17 +3,17 @@
   "features": {
     "build-tooling": {
       "id": "build-tooling",
-      "name": "Build and dependency tooling",
-      "description": "CMake, Poetry, editor settings, ignore rules, and helper scripts configure the native library, Python trainer, CLI, and tests.",
+      "name": "Build, install, and dependency tooling",
+      "description": "CMake, Poetry, editor settings, ignore rules, package metadata, and helper scripts configure native and Python builds and install a reusable versioned C ABI library.",
       "files": [
         "CMakeLists.txt",
+        "cmake/khoaillm.pc.in",
         "trainer/pyproject.toml",
         "trainer/poetry.lock",
         ".gitignore",
         ".vscode/settings.json",
         "scripts/build_arm64.sh",
-        "scripts/run_sandbox.sh",
-        "scripts/verify_parity.py"
+        "scripts/run_sandbox.sh"
       ],
       "dependsOn": [
         "c-api-engine",
@@ -23,15 +23,17 @@
       ],
       "invariants": [
         "The native project requires C++20 and builds shared library khoaillm plus khoai_query.",
+        "The library keeps its khoaillm target and C ABI, has VERSION 0.1.0 and SOVERSION 0, and installs the shared library, public header, and generated khoaillm.pc.",
         "AVX2/FMA is enabled on capable x86 builds by default, NEON is used on AArch64, and OpenMP is linked when available.",
         "C++ Emend reporting is enabled only when requested and libcurl is found.",
-        "Poetry declares Python 3.12 and torch, numpy, tokenizers, and tqdm dependencies."
+        "Poetry declares Python 3.12 and torch, numpy, tokenizers, and tqdm dependencies.",
+        "Sample JSONL and graph assets are not ignored by Git."
       ]
     },
     "c-api-engine": {
       "id": "c-api-engine",
       "name": "C ABI inference engine",
-      "description": "The public C ABI owns arena, tokenizer, transformer, optional graph retrieval, prompt prefix, and synchronous response generation.",
+      "description": "The public C ABI exposes version 0.1.0 and owns arena, tokenizer, transformer, optional graph retrieval, prompt prefix, and synchronous response generation.",
       "files": [
         "include/khoai_llm.h",
         "api/engine.cpp"
@@ -44,12 +46,35 @@
         "error-reporting"
       ],
       "invariants": [
+        "KHOAI_LLM_VERSION is 0.1.0 and khoai_version returns a library-owned static C string without changing existing ABI signatures or data layouts.",
         "khoai_engine_create uses a 420 MiB arena when arena_bytes is zero; API operations return 0 on success and -1 on failure, except create returns null on failure.",
         "A model and vocabulary must have the same vocabulary size; model loading occurs only once per engine.",
         "Query requires a loaded model and caller-owned nonempty output buffer; output is NUL-terminated and insufficient capacity returns -1.",
         "Queries are synchronous and one engine instance is used by one thread at a time.",
         "A new system prompt or reset invalidates cached prefix state; subsequent queries retain only the evaluated system prefix.",
         "Query context is clipped so prefix, retrieved context, and full user query fit the model sequence capacity; generation stops on EOS, configured stop IDs, token limit, or sequence limit."
+      ]
+    },
+    "ci-verification": {
+      "id": "ci-verification",
+      "name": "CI and binary parity verification",
+      "description": "GitHub Actions builds and tests both Emend configurations, installs Python dependencies, checks exported binary formats and ABI version, and runs the end-to-end demo.",
+      "files": [
+        ".github/workflows/ci.yml",
+        "scripts/verify_parity.py"
+      ],
+      "dependsOn": [
+        "build-tooling",
+        "graph-tests",
+        "demo-workflow",
+        "sample-assets",
+        "c-api-engine"
+      ],
+      "invariants": [
+        "Push and pull request CI runs on Ubuntu with Python 3.12 and Poetry.",
+        "CI runs CTest for Emend-disabled and Emend-enabled native builds and verifies the enabled build defines KHOAI_HAS_CURL.",
+        "The parity script verifies KHOA header, Q4 block, KVOC vocabulary, KGRP CSR layout, and public C ABI version against exported artifacts.",
+        "CI executes the 30-step temporary-workspace demo."
       ]
     },
     "corpus-tokenizer": {
@@ -72,6 +97,27 @@
         "KVOC export writes little-endian magic and count followed by float32 merge score, uint16 UTF-8 byte length, and token bytes in ID order.",
         "The vocabulary must fit uint16 training tokens; train.bin and val.bin use uint16 IDs, sft_x.bin uses uint16, and sft_y.bin uses int32 with -100 masking prompt and padding.",
         "An SFT prompt and answer must fit max_seq_len plus one token before shifting into input and target arrays."
+      ]
+    },
+    "demo-workflow": {
+      "id": "demo-workflow",
+      "name": "End-to-end local demo",
+      "description": "A Bash sanity pipeline builds the library and CLI, prepares sample data, trains a short dev model, exports compatible artifacts, compiles and inspects a graph, and executes a query in a temporary workspace.",
+      "files": [
+        "scripts/demo_end_to_end.sh"
+      ],
+      "dependsOn": [
+        "build-tooling",
+        "sample-assets",
+        "corpus-tokenizer",
+        "training-export",
+        "graph-compiler",
+        "query-cli"
+      ],
+      "invariants": [
+        "The demo runs with set -euo pipefail and keeps generated build, corpus, model, vocabulary, and graph artifacts in a temporary directory.",
+        "The default sanity training uses the dev profile for 30 SFT steps; KHOAI_DEMO_STEPS may override the count.",
+        "The CLI receives matching Q4_0 model.bin and KVOC vocab.bin plus a compiled KGRP graph.kgraph."
       ]
     },
     "error-reporting": {
@@ -131,8 +177,8 @@
     },
     "graph-tests": {
       "id": "graph-tests",
-      "name": "Graph integration tests",
-      "description": "A sample directed graph and native test exercise compilation, loading, BM25 filtering, edge filtering, and hop limits.",
+      "name": "Native inference and graph tests",
+      "description": "Native tests exercise Q4_0 decoding and multiplication, transformer cache and RoPE path, and directed graph compilation and retrieval.",
       "files": [
         "tests/graph.json",
         "tests/test_graph.cpp",
@@ -142,28 +188,57 @@
       "dependsOn": [
         "runtime-retrieval",
         "graph-compiler",
-        "build-tooling"
+        "build-tooling",
+        "transformer-runtime",
+        "q4-kernels"
       ],
       "invariants": [
-        "The sample graph contains three nodes and two directed edges from git-status.",
+        "The sample test graph contains three nodes and two directed edges from git-status.",
         "The retrieval test requires next_step to reach git-diff, rejects unrelated docker-ps, rejects a high min_score, and rejects traversal when max_hops is zero.",
-        "CMake runs graph compilation before the native retrieval test when Python is available."
+        "The Q4 test checks packed low/high nibble decoding and matrix-vector output against known values.",
+        "The transformer test uses a valid KHOA fixture to verify finite deterministic logits, prefix retention, reset, and invalid cache bounds.",
+        "CMake runs graph compilation before both native graph retrieval test entries when Python is available."
       ]
     },
     "project-guidance": {
       "id": "project-guidance",
-      "name": "Project guidance",
-      "description": "Repository documentation, contributor instructions, and license describe the supported build, inference, graph, training, reporting, and Feature Guard workflows.",
+      "name": "Project guidance and binary format documentation",
+      "description": "Repository instructions explain template use, build, inference, graph, training, reporting, and exact on-disk binary layouts.",
       "files": [
         "README.md",
         "LICENSE",
-        "AGENTS.md"
+        "AGENTS.md",
+        "docs/BINARY_FORMAT.md"
       ],
       "dependsOn": null,
       "invariants": [
+        "The library contains no application-specific prompts or knowledge; downstream projects provide those concerns.",
         "The documented CLI requires a matching model and vocabulary, a compiled graph, and a query.",
-        "The library contains no application-specific prompts or knowledge.",
+        "Binary documentation preserves the numeric KHOA v1, KVOC, and KGRP v1 magic values and their little-endian byte layouts.",
         "Repository coding sessions inspect context before edits and synchronize feature records and UML before finalize_check."
+      ]
+    },
+    "project-scaffolding": {
+      "id": "project-scaffolding",
+      "name": "Downstream project scaffolding and integration examples",
+      "description": "A standard-library Python initializer names a cloned project, adds a CMake app target, retains the khoaillm library, optionally removes bundled data, and supplies C++, ctypes, and cgo C ABI examples.",
+      "files": [
+        "scripts/init_project.py",
+        "examples/app_integration/README.md",
+        "examples/app_integration/cpp/main.cpp",
+        "examples/app_integration/python/query.py",
+        "examples/app_integration/go/main.go"
+      ],
+      "dependsOn": [
+        "build-tooling",
+        "c-api-engine",
+        "sample-assets"
+      ],
+      "invariants": [
+        "The initializer accepts --name containing letters, digits, hyphen, or underscore and preserves the existing CMake project version and khoaillm target.",
+        "Repeated initialization replaces the marked app target block instead of duplicating it.",
+        "--clean-samples removes only data/sample from the downstream clone.",
+        "C++, Python ctypes, and Go cgo examples load matching model, vocabulary, and graph artifacts and call the public C ABI."
       ]
     },
     "q4-kernels": {
@@ -228,6 +303,24 @@
         "A vocabulary starts with KVOC magic and a nonzero count no greater than 200000, followed by float32 score, uint16 byte length, and UTF-8 bytes per token.",
         "The tokenizer preserves known \u003c|...|\u003e control tokens as boundaries and uses token ID 3 for unknown characters.",
         "Metaspace U+2581 represents spaces; optional BOS is prepended, and EOS and BOS IDs are read from the vocabulary."
+      ]
+    },
+    "sample-assets": {
+      "id": "sample-assets",
+      "name": "Bilingual sample data and graph",
+      "description": "Bundled English and Vietnamese instruction records and a small directed weighted graph support offline-first template demonstrations.",
+      "files": [
+        "data/sample/sample_corpus.jsonl",
+        "data/sample/sample_graph.json"
+      ],
+      "dependsOn": [
+        "corpus-tokenizer",
+        "graph-compiler"
+      ],
+      "invariants": [
+        "The sample corpus contains 18 valid JSONL objects with nonempty string user and assistant fields; optional system and context fields are strings.",
+        "The sample graph contains six unique nonempty nodes and five directed edges with finite nonnegative weights.",
+        "Sample inputs conform to the existing corpus and graph compiler formats."
       ]
     },
     "static-arena": {

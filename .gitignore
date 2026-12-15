@@ -70,6 +70,7 @@ Testing/
 data/*
 
 !data/config/
+!data/sample/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

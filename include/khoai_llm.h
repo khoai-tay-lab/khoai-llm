@@ -2,11 +2,14 @@
 #define KHOAI_LLM_H
 #include <stddef.h>
 #include <stdint.h>
+#define KHOAI_LLM_VERSION "0.1.0"
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 typedef struct khoai_engine khoai_engine;
+/* Returns a static string owned by the library. */
+const char* khoai_version(void);
 /* A NULL config uses: 128 tokens, temperature .7, top_p .9,
    repeat_penalty 1.1, top_k 3, max_hops 2, min_score .5,
    max_context_nodes 12, with no stop IDs or edge type filter. */

@@ -16,6 +16,11 @@ package "C ABI and CLI" {
     +repeat_penalty
     +retrieval limits
   }
+  class "C ABI functions" as CAbi {
+    +khoai_version(): const char*
+    +khoai_engine_create()
+    +khoai_query()
+  }
   class khoai_query <<CLI>>
 }
 package "C++ inference core" {
@@ -97,7 +102,20 @@ package "Python training and tools" {
     +install_excepthook()
   }
 }
+package "Template and verification" {
+  class ProjectInitializer {
+    +initialize(name, clean_samples)
+  }
+  class DemoPipeline <<Bash>>
+  class ParityVerifier <<Python>>
+  class CIPipeline <<GitHub Actions>>
+  class PkgConfigMetadata <<khoaillm.pc>>
+  class "C++ integration" as CppIntegration
+  class "ctypes integration" as PythonIntegration
+  class "cgo integration" as GoIntegration
+}
 khoai_query --> khoai_engine
+CAbi --> khoai_engine
 khoai_engine *-- StaticArena
 khoai_engine *-- BPETokenizer
 khoai_engine *-- KhoaiTransformer
@@ -132,4 +150,19 @@ GraphEditorHandler --> GraphCompiler
 GraphCompiler --> GraphHeader : exports compatible graph
 TrainingDriver ..> PyReporter
 GraphEditorHandler ..> PyReporter
+ProjectInitializer --> PkgConfigMetadata : preserves library target
+ProjectInitializer --> CppIntegration : enables app target
+CppIntegration --> CAbi
+PythonIntegration --> CAbi
+GoIntegration --> CAbi
+CppIntegration --> PkgConfigMetadata
+GoIntegration --> PkgConfigMetadata
+DemoPipeline --> TrainingDriver
+DemoPipeline --> GraphCompiler
+DemoPipeline --> khoai_query
+ParityVerifier --> KhoaiConfig
+ParityVerifier --> Q4Exporter
+ParityVerifier --> GraphCompiler
+CIPipeline --> DemoPipeline
+CIPipeline --> ParityVerifier
 @enduml

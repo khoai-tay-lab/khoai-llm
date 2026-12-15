@@ -2,6 +2,45 @@
 
 A C++20 local Q4_0 inference library with a 64-byte aligned static arena, AVX2/FMA or AArch64 NEON kernels, a Metaspace BPE tokenizer, and memory-mapped graph retrieval. The library contains no application-specific prompts or knowledge.
 
+## Using this Template
+
+Clone this repository as the starting point for an offline-first application. Keep the
+`khoaillm` library and its C ABI as the reusable inference layer; put application
+prompts, knowledge, and integration code in the downstream project.
+
+```sh
+git clone <repository-url> khoai-cmd
+cd khoai-cmd
+python3 scripts/init_project.py --name khoai-cmd
+# Add --clean-samples to remove the bundled JSONL and graph examples.
+```
+
+Install the Python 3.12 dependencies from `trainer/pyproject.toml` with Poetry, then
+run the complete local sanity flow. It builds the library, prepares the bundled
+corpus, trains a short `dev` model, exports matching KHOA and KVOC files, compiles
+the sample KGRP graph, and queries the CLI. Generated artifacts stay in a temporary
+directory. The default run uses 30 training steps.
+
+```sh
+poetry -C trainer install --no-root
+KHOAI_PYTHON="$(poetry -C trainer env info --path)/bin/python" scripts/demo_end_to_end.sh
+```
+
+For a native application, build and install the library, then use the installed
+header and `pkg-config` metadata:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local"
+cmake --build build -j
+cmake --install build
+PKG_CONFIG_PATH="$HOME/.local/lib/pkgconfig" pkg-config --cflags --libs khoaillm
+```
+
+The C ABI is declared in [`include/khoai_llm.h`](include/khoai_llm.h); call
+`khoai_version()` for the library version. C++, Python `ctypes`, and Go `cgo`
+integration examples are in [`examples/app_integration`](examples/app_integration).
+The exact file layouts are in [`docs/BINARY_FORMAT.md`](docs/BINARY_FORMAT.md).
+
 ## Build
 
 ```sh
